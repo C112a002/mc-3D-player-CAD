@@ -1,0 +1,208 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<title>Minecraft 玩家 3D 模型</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<style>
+:root{--bg:#e8ebe4;--fg:#1d2420;--muted:#5d675f;--panel:#fbfcf8;--line:#c3cbc0;--accent:#3f7d3a;--accent-fg:#fff;color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#171c19;--fg:#e6ebe3;--muted:#98a398;--panel:#202723;--line:#36403a;--accent:#6fb565;--accent-fg:#0f1a0e;color-scheme:dark}}
+:root[data-theme="dark"]{--bg:#171c19;--fg:#e6ebe3;--muted:#98a398;--panel:#202723;--line:#36403a;--accent:#6fb565;--accent-fg:#0f1a0e;color-scheme:dark}
+html{height:100%;scroll-padding-top:env(safe-area-inset-top,0px)}
+body{margin:0;height:100%;display:flex;flex-direction:column;background:var(--bg);color:var(--fg);font:15px/1.5 system-ui,-apple-system,"Segoe UI","Noto Sans TC","PingFang TC","Microsoft JhengHei",sans-serif}
+header{display:flex;align-items:center;gap:12px;padding:12px 16px}
+#thumb{width:44px;height:44px;image-rendering:pixelated;border:1px solid var(--line);border-radius:6px;background:var(--panel)}
+h1{font-size:1.1rem;margin:0;font-weight:650;letter-spacing:.01em}
+header p{margin:0;color:var(--muted);font-size:.85rem}
+#stage{flex:1;min-height:0;position:relative;overflow:hidden;touch-action:none;cursor:grab;user-select:none}
+#stage:active{cursor:grabbing}
+#stage canvas{position:absolute;inset:0;display:block}
+#msg{position:absolute;inset:0;display:none;align-items:center;justify-content:center;padding:24px;text-align:center;color:var(--muted)}
+nav{display:flex;flex-wrap:wrap;gap:8px;justify-content:center;padding:12px 16px 16px}
+nav button{font:inherit;font-size:.9rem;min-height:40px;padding:0 14px;color:var(--fg);background:var(--panel);border:1px solid var(--line);border-radius:8px;cursor:pointer}
+nav button[aria-pressed="true"]{background:var(--accent);border-color:var(--accent);color:var(--accent-fg)}
+nav button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+#note{align-self:center;color:var(--muted);font-size:.85rem}
+</style>
+</head>
+<body>
+<header>
+  <img id="thumb" alt="皮膚紋理">
+  <div><h1>Minecraft 玩家 3D 模型</h1><p>拖曳旋轉，滾輪或雙指縮放</p></div>
+</header>
+<div id="stage"><div id="msg"></div></div>
+<nav>
+  <button id="bWalk" aria-pressed="false">行走動畫</button>
+  <button id="bSpin" aria-pressed="true">自動旋轉</button>
+  <button id="bOver" aria-pressed="true">外層（帽子、外套）</button>
+  <button id="bArm" aria-pressed="true">手臂：纖細</button>
+  <button id="bReset">重置視角</button>
+  <button id="bExport">匯出模型（.zip）</button>
+  <span id="note" role="status"></span>
+</nav>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/exporters/GLTFExporter.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/exporters/OBJExporter.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
+<script>
+const SKIN="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAEAAAABACAYAAACqaXHeAAALUUlEQVR42tVbbXBUVxnO+SszraYdRSQEdGlDPnazkKDko2Zp0uaDAIEWrAbHjzpj7Qz1Y6b94Qj/oKVjR8S2/lAcOoWmNVamEujgMpPACALpBqlaoUkJdbrRIan50frDAY/3ee99zz337N29dze7Md3JM/d83/M+533Pfc9HysoCfotuXy9vW7yVcPrlpwgcR160vku+8Pa43HvhsqxalSAgjDTklRX0E76p439LyjeGDxbYZoE/CPqJNQ/Ljy9aJs8NHaAOIIw05EXjLgEQGMhFgChZT0XpCKguj8vLFwZI8Pid5URCPFJuE1BvEtBpE3DVIUAUUwAxf4LzDyqPkf9UvJxUftFt64kQpCEPQt4aO6ZhSIVzm0C4joN4fTDuqP+Bik9YJlFyE4CQrPZEgAWEkaYISFkCXz/jRSAB4X6we+YK7759Rb9qs0TzgfCMDlgvr43LUetl5Z+Mk/BsDmwCNOIZBAyFJ0DMjzYXRIU+CYJxqH78zjvUJHjrxJEsBByjvGIPyLxT8DHtM3jG5zNIBJgmMFk8AnTRMQDjRbF7Ef47X/z8Jz35ngnv4kBOAYMICMofHfHJ51meZ3U3/lMVZ9XX898YOWiUP6A0xNvek/71nUkU84nQZnx9YkNc/wogT49T/sWA/Jz1X5ZlmKjgvUUizfRsau+XrT1flzEnHUCZlU4+l40a+ajT1L7Direpttgxgp+w87XzltPUSX4Cwvl4iqs/v1nyE/3T0+bsE6ETDS0PyuaOftVheHd4RiJNJExd9H65vHKt5A5wGp5MBjtBeKJMY+uDKj2ZfpeEtknqp3By6t1AAtAGgPcKJ64TwPlh5HzMeieHd2rhMrfzXUogHkEOL10SJ3AHOO5X1ktIF2kSE8AaQwSkgwnAu5o6+pWQeILEMo0MJiRo6FloYRKgd57V9r8zb9IsvnbFWsJdkRa5orKROoIZH+G7rTTORxrq6OYU0UwGwnrXCm9SGvL8Oou28ISwLDAJ3eIdbT2f6/iRgHeZFEEDNQ3wqi59yqxPGI/07NQ5+fgPh6QEMVYewrNTZ1U+fQqt9MbWB2ge0M0oc63gXSzxO4u9FCIN6bA1BO8yy2OtQtqjq6uOWydesgXzc3S07zxw00K2dvJeLovCBC7a7/B4Wg5OTFlq3yQrKxplLNrmQVD96zMfKIFffeUqYe9FW+AlsV3yN1bbv5v4h+xOHCNseWRAdj30rPzusXOy48dHQ7T/ocQ7xsZnZNXKWo/DVRRSFi//vqypbXMIaJBt0d2W4IkAAkQmAZbQCAM84ktiuyW3zwToAOFhCLYJmLYJcMzVXzNE/npU0fK0RkB+GoDmkmfTsr2tU66/5z6Fey1AcBAAoP226C5qn4G08AR86NGAm7rLLeZoNBC8mjq42yUgFt4EdALY62tZl7AJsNpE+zVa+0Bdj016Xc++PDRgxlcD8pYdNg/bxMijc24HvSPkooHKYJ5AXe5Q8lxaQngiIOEloJUJcDTARMac4ewocdts9wrTNgF+4DKhR/3Q5WnqBAiormohYKTx9CegkfIgPOrqI8LobO8lgITWLyQozCT7gf0ECHpp/H0KI80UWieCyTbhJSDE79nUTAYBNXUmAQ2ycqkdXuYQAOFR14+Avt7tcltfPz0x+n2929Q7Klr2qXK8OHIJcCdNJgDlZv/9HwLXO2UJytrCgv9Wi6NMaKv/mUYAmwAE5EnQD1zmmdEZ7yg56rqhs08BWoBnRdvTJCzew4JUdH+bwASwoEzAZEbbH5RGA9hWeTOTXWHlCJlwyugEpDQNwGj0bbC1YFvfDtIEFr6i1Z8A+OfcFq8VEP5W8ozcOpCUWywgDGz6ye+9gmvzD/JQJjQBmEUhDLu5HFfbWjpSzq6vVmYyy+jwPNDZ0UvkHkiPqn0CJoDX67xcZg16zFkuw+4x01dFau2nA5ABQXVc+OsNAvJQJvTXDxNezap1BP7UIVx1V2MmAQ7YNlH2ytQsQScAeTsGhsn+AWxE7Jn4Cz0B1pb7vrmHQJsuIwfJKwQBvFlyJT3rMSeGTUSdh5Q/vTNDQLjXKhNaA3g04Inh2wxwmCcaEyAHHUS9t977F2HSIACjssVR3bsbn6CRxhMwCWDNAAH4WnAc7W7o3KwcKpsAO87kMt56730qT+W6vASIMASkLNdS/5bimWuiAUFjEzPy0uQN8hl0dLcctmEReX/XKVl9z255dnCCngC7vj2P7pfd39lPbTXH9xIBi5d/j8JIu3T9Bgm9ZeN2AmsAwuxhMjnoB8DlQi+n/Gy4x+o87O+UMcGYBOB58p1/yvpop6yPddpPC7XVCfm5zzZSGE8IDY2BpwcgH9j6xCGCTcAeIiBu1WEC0Lau5jp0VxtA2ZPX3PKhHUNTcAC2ncsExjRtec1a2WHUoLpcH6ObiO5SYQjdnRiStSCge5/SAC8BmRqAtlcsi8i66tUEhDnOYQ8q3bzQcwALqy94+AtgLoRUvrM/gPDgRJrcXDg4uiud8Pj6+xxf/ymPBmD5C2ApjCUxCGByIPzg+JTv6Nv+/0v+n+jrpwM1oERH0WIe3rEAjspKUisEn+KjRVVpyRULeuTFR+X9AQUf3j4sS8O1WMD6pZXb+6MxOT8iiLJk+u/Sdy9feD/TOoK2zEK/Hiu6QlmkuqJQcoTvwUWutJL8nhmdVpsH9ne8WTY3ttP3PJtYyKty9gPyeZd+MhskLKcVpgFOviiqBuRXV+RhOLwfoJ/jKVJECW1fzKW+yL0zbBY4OpuWfhrAaTuznd4WfT4VJWLTWGH2Dwx7Lip84/TVEtp0kaZlezHzorTDL+bscK4rarwpyVtYubsprLZ+lXGzg9vH+p/TeTkcJMeGfDZEwpEp+K/g37VL01k3KXZsPiX77j2h8hFGmilMTgJEFgIK6TRWY0HcQFtylVjbYHeCn7mdrhH5lY3u5aUvb0pKpM2b8yQ8JnC4KLaqjyibTPyrz/m2vcdyuh5/9I8qD2F2xPSlbZjNDrNOSegTeRZiwdc8Ev5qq1hIy7x8+oETJDhKR18/Kb92aCTv+wXYXFm96XkCn0Hktc39//7xyREdsa9sIqGjjvDYeQoi9tMgYOPzBL56QwTMdZUnwlQSRSYg0uS5XKE0QARogE6AqQELei3uEICRdgnQTCAW0gQ0Am6yBsyn4N5PUG5F8Ts81Qlw0UxzAoD5gQ9fIbCJ1RufUyR4YaejTEnt+Of7jb2AHNdOst0fiDp3DPi+AYDdXwAHInz8jpPp5NkpOm/4jHNhAkL+4c9XCC+cHFYErLGw7kuDVGbBbMYowZd6CcA1m+qqVvu+gRWuqU3IXxwZIEALmAAcgfGBCwsKodc9NEg4fn5Mpq5eU3mIo06xF3AZ633eE/DuC3jLoMFc9wfwFdDNACMP/NIigdPgIJkEsODHz6cojDSQACCOtcNcpCzqv9pkHEwcP6KuzqoTZefYnQ9DMQfQMbtV3j1ym1JhCKkLrM8JiNvL7fxGumTug+8Run7HgMKXPXGQwKdP5jk/nyqzwKm3r5E2mHcDgvrF9Qu3BRHOTVX/KpdyCcDxuXnfQI/zCTTKwiT8jr94DtDvBfQ6dwO6rTolHVpeEKnFkchuQ36Hpwm+YxBz7xu4x/D2lRyQhLI4HDXP+t27AH3G3QA7jjpBguOOgL4s7g25l5D3z+/+gH7HwO8eHx+toyyEISG/6B51m3cBzDgRUJYfAdhYQVyEVXl7T0Dk1JBsBKg7Bj43yEwCzHN+wM8kVhl3A+ZlYRNmf+DVX2eaAB+3c33cJPHTBtTlc308lzvn/LXGXQC/uwFh9gTMvYRVHpe6SJOH7uf73R+IaStBXhjRFyBl3z/wP+M/k/VmCNU9fqRoGvA/XZkenKikzgQAAAAASUVORK5CYII=";
+const $=id=>document.getElementById(id), stage=$('stage');
+$('thumb').src=SKIN;
+function fail(t){const m=$('msg');m.textContent=t;m.style.display='flex'}
+(function(){
+if(typeof THREE==='undefined')return fail('無法載入 three.js，請檢查網路連線。');
+let renderer;
+try{renderer=new THREE.WebGLRenderer({antialias:true,alpha:true})}catch(e){return fail('此瀏覽器不支援 WebGL。')}
+renderer.setPixelRatio(Math.min(devicePixelRatio||1,2));
+stage.appendChild(renderer.domElement);
+const scene=new THREE.Scene(), camera=new THREE.PerspectiveCamera(35,1,1,500);
+scene.add(new THREE.AmbientLight(0xffffff,.72));
+const sun=new THREE.DirectionalLight(0xffffff,.42);sun.position.set(14,32,40);scene.add(sun);
+
+// 地面陰影
+const sc=document.createElement('canvas');sc.width=sc.height=64;
+const sx=sc.getContext('2d'),gr=sx.createRadialGradient(32,32,2,32,32,32);
+gr.addColorStop(0,'rgba(0,0,0,.38)');gr.addColorStop(1,'rgba(0,0,0,0)');sx.fillStyle=gr;sx.fillRect(0,0,64,64);
+const shadow=new THREE.Mesh(new THREE.CircleGeometry(15,32),new THREE.MeshBasicMaterial({map:new THREE.CanvasTexture(sc),transparent:true,depthWrite:false}));
+shadow.rotation.x=-Math.PI/2;shadow.position.y=.02;scene.add(shadow);
+
+const pivot=new THREE.Group();pivot.position.y=16;pivot.rotation.order='YXZ';scene.add(pivot);
+const player=new THREE.Group();player.position.y=-16;pivot.add(player);
+
+let skinCv=null;
+const st={walk:false,spin:true,over:true,slim:true,yaw:.6,pitch:.12,dist:78};
+let mat,limbs={};
+
+function mkBox(w,h,d,u,v,g){
+  const geo=new THREE.BoxGeometry(w+2*g,h+2*g,d+2*g);
+  // 面順序：+x、-x、+y、-y、+z、-z（對應 Minecraft 64x64 皮膚展開圖）
+  const R=[[u+d+w,v+d,u+2*d+w,v+d+h],[u,v+d,u+d,v+d+h],[u+d,v,u+d+w,v+d],[u+d+w,v,u+d+2*w,v+d],[u+d,v+d,u+d+w,v+d+h],[u+2*d+w,v+d,u+2*d+2*w,v+d+h]];
+  const uv=geo.attributes.uv;
+  R.forEach((r,i)=>{const L=r[0]/64,Rt=r[2]/64,T=1-r[1]/64,B=1-r[3]/64;
+    uv.setXY(i*4,L,T);uv.setXY(i*4+1,Rt,T);uv.setXY(i*4+2,L,B);uv.setXY(i*4+3,Rt,B)});
+  uv.needsUpdate=true;
+  return new THREE.Mesh(geo,mat);
+}
+function limb(w,h,d,b,o,g,x,y,oy){
+  const grp=new THREE.Group();grp.position.set(x,y,0);
+  const base=mkBox(w,h,d,b[0],b[1],0),over=mkBox(w,h,d,o[0],o[1],g);
+  base.position.y=over.position.y=oy;over.visible=st.over;
+  grp.add(base,over);player.add(grp);return grp;
+}
+function build(){
+  while(player.children.length)player.remove(player.children[0]);
+  const aw=st.slim?3:4,ax=st.slim?5.5:6;
+  limbs={
+    head:limb(8,8,8,[0,0],[32,0],.5,0,28,0),
+    body:limb(8,12,4,[16,16],[16,32],.25,0,18,0),
+    rArm:limb(aw,12,4,[40,16],[40,32],.25,-ax,24,-6),
+    lArm:limb(aw,12,4,[32,48],[48,48],.25,ax,24,-6),
+    rLeg:limb(4,12,4,[0,16],[0,32],.25,-2,12,-6),
+    lLeg:limb(4,12,4,[16,48],[0,48],.25,2,12,-6)
+  };
+  Object.keys(limbs).forEach(k=>limbs[k].name=k);
+}
+
+const img=new Image();
+img.onload=()=>{
+  const cv=document.createElement('canvas');cv.width=cv.height=64;
+  const cx=cv.getContext('2d');cx.drawImage(img,0,0,64,64);
+  skinCv=cv;
+  const tex=new THREE.CanvasTexture(cv);
+  tex.magFilter=tex.minFilter=THREE.NearestFilter;tex.generateMipmaps=false;
+  mat=new THREE.MeshLambertMaterial({map:tex,alphaTest:.5});
+  // 手臂側面第 4 欄透明代表纖細（Alex）手臂
+  st.slim=cx.getImageData(54,20,1,1).data[3]===0||cx.getImageData(55,24,1,1).data[3]===0;
+  setPressed('bArm',st.slim);armLabel();
+  build();
+};
+img.onerror=()=>fail('皮膚圖片載入失敗。');
+img.src=SKIN;
+
+function setPressed(id,v){$(id).setAttribute('aria-pressed',v)}
+function armLabel(){$('bArm').textContent='手臂：'+(st.slim?'纖細':'經典')}
+$('bWalk').onclick=()=>{st.walk=!st.walk;setPressed('bWalk',st.walk)};
+$('bSpin').onclick=()=>{st.spin=!st.spin;setPressed('bSpin',st.spin)};
+$('bOver').onclick=()=>{st.over=!st.over;setPressed('bOver',st.over);Object.values(limbs).forEach(g=>g.children[1].visible=st.over)};
+$('bArm').onclick=()=>{st.slim=!st.slim;setPressed('bArm',st.slim);armLabel();if(mat)build()};
+$('bReset').onclick=()=>{st.yaw=.6;st.pitch=.12;st.dist=78};
+
+// 匯出：GLB（含貼圖）與 OBJ/MTL/PNG 一起打包成 zip
+const note=t=>{$('note').textContent=t};
+$('bExport').onclick=async()=>{
+  if(!mat||!THREE.GLTFExporter||!THREE.OBJExporter||!window.JSZip)return note('匯出元件尚未載入，請稍後再試。');
+  note('正在打包…');
+  try{
+    const ex=player.clone(true);
+    ex.position.set(0,0,0);ex.scale.setScalar(1/16);
+    const sm=new THREE.MeshStandardMaterial({map:mat.map,alphaTest:.5,roughness:1,metalness:0,name:'skin'});
+    ex.children.forEach(g=>{
+      g.rotation.set(0,0,0);
+      g.children[0].name=g.name;
+      g.children[1].name=g.name+'_outer';
+      if(!st.over) g.remove(g.children[1]); // 若關閉外層顯示，匯出時一併排除外層網格
+    });
+    ex.traverse(o=>{if(o.isMesh)o.material=sm});
+    const root=new THREE.Scene();root.add(ex);root.updateMatrixWorld(true);
+    const glb=await new Promise(ok=>new THREE.GLTFExporter().parse(root,ok,{binary:true}));
+    const obj='mtllib minecraft_player.mtl\nusemtl skin\n'+new THREE.OBJExporter().parse(root);
+    const mtl='newmtl skin\nKa 1 1 1\nKd 1 1 1\nKs 0 0 0\nd 1\nillum 1\nmap_Kd skin.png\nmap_d skin.png\n';
+    const png=await new Promise(r=>skinCv.toBlob(r,'image/png'));
+    const z=new JSZip();
+    z.file('minecraft_player.glb',glb);
+    z.file('minecraft_player.obj',obj);
+    z.file('minecraft_player.mtl',mtl);
+    z.file('skin.png',png);
+    
+    // 觸發瀏覽器下載
+    const zipBlob=await z.generateAsync({type:'blob'});
+    const url=URL.createObjectURL(zipBlob);
+    const a=document.createElement('a');
+    a.href=url;
+    a.download='minecraft_player.zip';
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(()=>URL.revokeObjectURL(url),1000);
+    
+    note('已匯出 minecraft_player.zip');
+  }catch(e){note('匯出失敗：'+((e&&e.message)||e))}
+};
+
+// 拖曳旋轉與縮放
+const ptrs=new Map(),clamp=(v,a,b)=>Math.min(b,Math.max(a,v));
+stage.addEventListener('pointerdown',e=>{stage.setPointerCapture(e.pointerId);ptrs.set(e.pointerId,[e.clientX,e.clientY])});
+stage.addEventListener('pointermove',e=>{
+  const p=ptrs.get(e.pointerId);if(!p)return;
+  if(ptrs.size===1){st.yaw+=(e.clientX-p[0])*.01;st.pitch=clamp(st.pitch+(e.clientY-p[1])*.01,-1.2,1.2)}
+  else if(ptrs.size===2){
+    const o=[...ptrs].find(([k])=>k!==e.pointerId)[1];
+    const a=Math.hypot(p[0]-o[0],p[1]-o[1]),b=Math.hypot(e.clientX-o[0],e.clientY-o[1]);
+    if(b>0)st.dist=clamp(st.dist*a/b,35,200);
+  }
+  ptrs.set(e.pointerId,[e.clientX,e.clientY]);
+});
+['pointerup','pointercancel'].forEach(t=>stage.addEventListener(t,e=>ptrs.delete(e.pointerId)));
+stage.addEventListener('wheel',e=>{e.preventDefault();st.dist=clamp(st.dist*(1+e.deltaY*.001),35,200)},{passive:false});
+
+function resize(){const w=stage.clientWidth,h=stage.clientHeight;if(!w||!h)return;renderer.setSize(w,h);camera.aspect=w/h;camera.updateProjectionMatrix()}
+new ResizeObserver(resize).observe(stage);resize();
+
+let last=performance.now(),walkT=0;
+(function loop(now){
+  const dt=Math.min((now-last)/1000,.1);last=now;
+  if(st.spin&&!ptrs.size)st.yaw+=dt*.6;
+  pivot.rotation.set(st.pitch,st.yaw,0);
+  camera.position.set(0,20,st.dist);camera.lookAt(0,16,0);
+  if(limbs.rArm){
+    walkT+=st.walk?dt:0;
+    const a=st.walk?Math.sin(walkT*5.5)*.7:0;
+    limbs.rLeg.rotation.x=a;limbs.lLeg.rotation.x=-a;limbs.rArm.rotation.x=-a;limbs.lArm.rotation.x=a;
+  }
+  renderer.render(scene,camera);
+  requestAnimationFrame(loop);
+})(last);
+})();
+</script>
+</body>
+</html>
