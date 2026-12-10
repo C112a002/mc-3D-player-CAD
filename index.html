@@ -23,15 +23,19 @@ nav button{font:inherit;font-size:.9rem;min-height:40px;padding:0 14px;color:var
 nav button[aria-pressed="true"]{background:var(--accent);border-color:var(--accent);color:var(--accent-fg)}
 nav button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 #note{align-self:center;color:var(--muted);font-size:.85rem}
+#drop{position:fixed;inset:8px;z-index:10;display:none;align-items:center;justify-content:center;pointer-events:none;border:3px dashed var(--accent);border-radius:14px;background:color-mix(in srgb,var(--bg) 78%,var(--accent));font-size:1.1rem;font-weight:600}
 </style>
 </head>
 <body>
 <header>
   <img id="thumb" alt="皮膚紋理">
-  <div><h1>Minecraft 玩家 3D 模型</h1><p>拖曳旋轉，滾輪或雙指縮放</p></div>
+  <div><h1>Minecraft 玩家 3D 模型</h1><p>拖曳旋轉，滾輪或雙指縮放；可拖放或貼上皮膚 PNG</p></div>
 </header>
 <div id="stage"><div id="msg"></div></div>
+<div id="drop">放開以匯入皮膚</div>
 <nav>
+  <button id="bImport">匯入皮膚</button>
+  <input id="fSkin" type="file" accept="image/*" hidden>
   <button id="bWalk" aria-pressed="false">行走動畫</button>
   <button id="bSpin" aria-pressed="true">自動旋轉</button>
   <button id="bOver" aria-pressed="true">外層（帽子、外套）</button>
@@ -90,7 +94,7 @@ function limb(w,h,d,b,o,g,x,y,oy){
   grp.add(base,over);player.add(grp);return grp;
 }
 function build(){
-  while(player.children.length)player.remove(player.children[0]);
+  while(player.children.length){const c=player.children[0];c.traverse(o=>{if(o.geometry)o.geometry.dispose()});player.remove(c)}
   const aw=st.slim?3:4,ax=st.slim?5.5:6;
   limbs={
     head:limb(8,8,8,[0,0],[32,0],.5,0,28,0),
@@ -103,21 +107,87 @@ function build(){
   Object.keys(limbs).forEach(k=>limbs[k].name=k);
 }
 
-const img=new Image();
-img.onload=()=>{
-  const cv=document.createElement('canvas');cv.width=cv.height=64;
-  const cx=cv.getContext('2d');cx.drawImage(img,0,0,64,64);
+const note=t=>{$('note').textContent=t};
+
+// ── 皮膚匯入 ──
+// 舊版 64×32 皮膚轉成 64×64：左腿、左臂由右側鏡像複製（與官方做法相同）
+function flipCopy(cx,s,x,y,w,h,dx,dy){
+  cx.save();cx.imageSmoothingEnabled=false;
+  cx.translate((x+dx+w)*s,(y+dy)*s);cx.scale(-1,1);
+  cx.drawImage(cx.canvas,x*s,y*s,w*s,h*s,0,0,w*s,h*s);
+  cx.restore();
+}
+const LEGACY_COPY=[
+  [4,16,4,4,16,32],[8,16,4,4,16,32],[0,20,4,12,24,32],[4,20,4,12,16,32],[8,20,4,12,8,32],[12,20,4,12,16,32],
+  [44,16,4,4,-8,32],[48,16,4,4,-8,32],[40,20,4,12,0,32],[44,20,4,12,-8,32],[48,20,4,12,-16,32],[52,20,4,12,-8,32]
+];
+function applySkin(im){
+  const w=im.naturalWidth,h=im.naturalHeight;
+  const legacy=w>0&&w%64===0&&h*2===w;
+  if(!w||w%64||w>2048||!(h===w||legacy))
+    throw new Error('皮膚尺寸需為 64×64 或 64×32（或其整數倍），這張是 '+w+'×'+h);
+  const s=w/64,cv=document.createElement('canvas');
+  cv.width=cv.height=w;
+  const cx=cv.getContext('2d',{willReadFrequently:true});
+  cx.imageSmoothingEnabled=false;cx.drawImage(im,0,0);
+  let slim;
+  if(legacy){
+    LEGACY_COPY.forEach(a=>flipCopy(cx,s,...a));
+    // 舊式皮膚的帽子層若完全不透明，代表沒有帽子層，清掉以免變成實心方塊
+    const p=cx.getImageData(32*s,0,32*s,16*s).data;
+    let opaque=true;for(let i=3;i<p.length;i+=4)if(p[i]<128){opaque=false;break}
+    if(opaque)cx.clearRect(32*s,0,32*s,16*s);
+    slim=false;
+  }else{
+    // 手臂側面第 4 欄透明代表纖細（Alex）手臂
+    const a=(x,y)=>cx.getImageData(Math.floor(x*s),Math.floor(y*s),1,1).data[3];
+    slim=a(54,20)===0||a(55,24)===0;
+  }
   skinCv=cv;
   const tex=new THREE.CanvasTexture(cv);
   tex.magFilter=tex.minFilter=THREE.NearestFilter;tex.generateMipmaps=false;
+  const old=mat;
   mat=new THREE.MeshLambertMaterial({map:tex,alphaTest:.5});
-  // 手臂側面第 4 欄透明代表纖細（Alex）手臂
-  st.slim=cx.getImageData(54,20,1,1).data[3]===0||cx.getImageData(55,24,1,1).data[3]===0;
-  setPressed('bArm',st.slim);armLabel();
+  st.slim=slim;setPressed('bArm',slim);armLabel();
   build();
-};
-img.onerror=()=>fail('皮膚圖片載入失敗。');
-img.src=SKIN;
+  if(old){if(old.map)old.map.dispose();old.dispose()}
+  $('thumb').src=cv.toDataURL('image/png');
+  return {legacy};
+}
+function loadSkin(src){
+  return new Promise((ok,bad)=>{
+    const im=new Image();
+    im.onload=()=>{try{ok(applySkin(im))}catch(e){bad(e)}};
+    im.onerror=()=>bad(new Error('無法讀取這個檔案，請確認它是圖片'));
+    im.src=src;
+  });
+}
+function importFile(f){
+  if(!f)return;
+  if(!/^image\//.test(f.type)&&!/\.(png|jpe?g|gif|webp|bmp)$/i.test(f.name))return note('請選擇圖片檔（PNG 皮膚）。');
+  const url=URL.createObjectURL(f);
+  note('正在匯入…');
+  loadSkin(url)
+    .then(r=>note('已匯入：'+f.name+(r.legacy?'（舊版 64×32 已轉為 64×64）':'')))
+    .catch(e=>note('匯入失敗：'+((e&&e.message)||e)))
+    .finally(()=>URL.revokeObjectURL(url));
+}
+$('bImport').onclick=()=>$('fSkin').click();
+$('fSkin').onchange=e=>{importFile(e.target.files[0]);e.target.value=''};
+// 拖放匯入
+const drop=$('drop');let dragN=0;
+const hasFiles=e=>e.dataTransfer&&[...e.dataTransfer.types].includes('Files');
+addEventListener('dragenter',e=>{if(!hasFiles(e))return;e.preventDefault();dragN++;drop.style.display='flex'});
+addEventListener('dragover',e=>{if(hasFiles(e)){e.preventDefault();e.dataTransfer.dropEffect='copy'}});
+addEventListener('dragleave',e=>{if(hasFiles(e)&&--dragN<=0){dragN=0;drop.style.display='none'}});
+addEventListener('drop',e=>{if(!hasFiles(e))return;e.preventDefault();dragN=0;drop.style.display='none';importFile(e.dataTransfer.files[0])});
+// 貼上圖片匯入
+addEventListener('paste',e=>{
+  const it=[...((e.clipboardData&&e.clipboardData.items)||[])].find(i=>i.kind==='file'&&i.type.startsWith('image/'));
+  if(it){e.preventDefault();importFile(it.getAsFile())}
+});
+// 載入內建預設皮膚
+loadSkin(SKIN).catch(()=>fail('皮膚圖片載入失敗。'));
 
 function setPressed(id,v){$(id).setAttribute('aria-pressed',v)}
 function armLabel(){$('bArm').textContent='手臂：'+(st.slim?'纖細':'經典')}
@@ -128,7 +198,6 @@ $('bArm').onclick=()=>{st.slim=!st.slim;setPressed('bArm',st.slim);armLabel();if
 $('bReset').onclick=()=>{st.yaw=.6;st.pitch=.12;st.dist=78};
 
 // 匯出：GLB（含貼圖）與 OBJ/MTL/PNG 一起打包成 zip
-const note=t=>{$('note').textContent=t};
 $('bExport').onclick=async()=>{
   if(!mat||!THREE.GLTFExporter||!THREE.OBJExporter||!window.JSZip)return note('匯出元件尚未載入，請稍後再試。');
   note('正在打包…');
